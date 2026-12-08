@@ -32,3 +32,18 @@ declare module "*?source&csp=true" {
   const source: string;
   export default source;
 }
+
+declare module "source-map-support" {
+  /** Minimal typing for the install hook used by build/ssr-source-map-support.js. */
+  export interface SourceMapSupportOptions {
+    retrieveSourceMap?: (
+      source: string,
+    ) => { url: string; map: object | string } | null;
+    [key: string]: unknown;
+  }
+  export function install(options?: SourceMapSupportOptions): void;
+  const sourceMapSupport: {
+    install: typeof install;
+  };
+  export default sourceMapSupport;
+}

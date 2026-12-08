@@ -8,10 +8,17 @@ import { createProxyMiddleware } from "http-proxy-middleware";
 import openEditor from "open-editor";
 
 import { FRED_BUILD_ROOT } from "./build/env.js";
+import { blockSsrSourceMaps } from "./build/ssr-map-guard.js";
+import { installSsrSourceMapSupport } from "./build/ssr-source-map-support.js";
 import { PLAYGROUND_PORT, PORT, WRITER_MODE } from "./components/env/index.js";
 import { handleRunner } from "./vendor/yari/libs/play/index.js";
 
 import "source-map-support/register.js";
+
+// Make SSR stack traces resilient to a missing or corrupt shipped map, and
+// keep mapping errors from breaking the 500 response/logging path.
+installSsrSourceMapSupport();
+
 /**
  * @import { Request, Response } from "express";
  * @import { Stats } from "@rspack/core";
@@ -88,8 +95,28 @@ async function serverRenderMiddleware(req, res, page) {
     });
     res.end(html);
   } catch (error) {
-    console.error("SSR render error:", error);
-    res.writeHead(500).end();
+    // Format the stack ourselves so a broken source map can never prevent the
+    // 500 response or drop the artifact position from the logs. With the
+    // resilient retriever installed above, a healthy map yields the packaged
+    // `components/doc/server.js` location; a missing/corrupt map yields the
+    // raw position inside `out/static/ssr/index.js`.
+    /** @type {string} */
+    let stack;
+    try {
+      stack =
+        error instanceof Error && typeof error.stack === "string"
+          ? error.stack
+          : String(error);
+    } catch (stackError) {
+      stack = `SSR render error stack unavailable: ${
+        /** @type {Error} */ (stackError).message
+      }\n${String(error)}`;
+    }
+    console.error("SSR render error:", stack);
+    if (!res.headersSent) {
+      res.writeHead(500);
+    }
+    res.end();
   }
 }
 
@@ -135,6 +162,12 @@ export async function startServer() {
     const { default: compression } = await import("compression");
     app.use(compression());
   }
+
+  // Never serve SSR source maps over HTTP: they are only used on the server
+  // for source-map-support stack traces. This runs before the static handler
+  // so both `/static/ssr/index.js.map` and the map referenced by the current
+  // SSR script get a 404. Client maps under `/static/client/` are unaffected.
+  app.use(blockSsrSourceMaps);
 
   app.use("/", express.static(FRED_BUILD_ROOT));
 

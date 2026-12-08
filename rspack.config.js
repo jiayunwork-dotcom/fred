@@ -14,6 +14,7 @@ import { StatsWriterPlugin } from "webpack-stats-plugin";
 import { FRED_BUILD_ROOT } from "./build/env.js";
 import { CSPHashPlugin } from "./build/plugins/csp-hash.js";
 import { GenerateElementMapPlugin } from "./build/plugins/generate-element-map.js";
+import { SsrSourceMapSanitizerPlugin } from "./build/plugins/ssr-source-maps.js";
 import { crawl } from "./build/utils.js";
 import { override as svgoOverride } from "./svgo.config.js";
 
@@ -267,6 +268,9 @@ const ssrConfig = merge(common, notServiceWorkerCommon, clientAndSsrCommon, {
   },
   plugins: [
     isProd && new CSPHashPlugin(),
+    // Rewrite SSR source maps so they never contain build-machine absolute
+    // paths or file: URLs (while keeping stack traces accurate locally).
+    new SsrSourceMapSanitizerPlugin(),
     new rspack.CopyRspackPlugin({
       patterns: [
         {
