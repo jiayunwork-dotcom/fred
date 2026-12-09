@@ -9,11 +9,12 @@ import {
   PLAYGROUND_BASE_HOST,
   PLAYGROUND_LOCAL,
   PLAYGROUND_PORT,
-  PORT,
 } from "../env/index.js";
+import { readInjectedPlaygroundConfig } from "../env/playground-config.js";
 import { compressAndBase64Encode } from "../playground/utils.js";
 
 import styles from "./element.css?lit";
+import { resolveRunnerUrl } from "./url.js";
 
 /**
  * @import { RunnerDefaults } from "./types.js"
@@ -102,22 +103,29 @@ export class MDNPlayRunner extends LitElement {
       );
       const prefix = (srcPrefix || "").replace(/\/$/, "");
       signal.throwIfAborted();
-      // We're using a random subdomain for origin isolation.
-      const url = new URL(
-        `${prefix}/runner.html`,
-        PLAYGROUND_LOCAL
-          ? location.origin.replace(PORT.toString(), PLAYGROUND_PORT.toString())
-          : `${location.protocol}//${this._subdomain}.${PLAYGROUND_BASE_HOST}`,
-      );
-      // pass the uuid for postMessage isolation
-      url.searchParams.set("uuid", this._subdomain);
-      url.searchParams.set("state", state);
-      this._src = url.href;
+      // We're using a random subdomain for origin isolation in remote mode;
+      // in local mode the same id is passed as `uuid` for postMessage isolation.
+      const uuid = this._subdomain;
+      const injectedConfig = readInjectedPlaygroundConfig();
+      const runnerSrc = resolveRunnerUrl({
+        prefix,
+        uuid,
+        state,
+        local: PLAYGROUND_LOCAL || injectedConfig?.local === true,
+        baseHost: PLAYGROUND_BASE_HOST,
+        playgroundPort: PLAYGROUND_PORT,
+        // Per-request public protocol/hostname (proxy Host / X-Forwarded-Proto),
+        // only present in local mode.
+        requestOrigin: injectedConfig,
+        pageProtocol: globalThis.location?.protocol,
+        pageHostname: globalThis.location?.hostname,
+      });
+      this._src = runnerSrc;
       this.dispatchEvent(
         new CustomEvent("mdn-play-runner-src", {
           bubbles: true,
           composed: true,
-          detail: url.href,
+          detail: runnerSrc,
         }),
       );
     },

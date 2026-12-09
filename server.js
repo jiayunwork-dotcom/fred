@@ -10,7 +10,13 @@ import openEditor from "open-editor";
 import { FRED_BUILD_ROOT } from "./build/env.js";
 import { blockSsrSourceMaps } from "./build/ssr-map-guard.js";
 import { installSsrSourceMapSupport } from "./build/ssr-source-map-support.js";
-import { PLAYGROUND_PORT, PORT, WRITER_MODE } from "./components/env/index.js";
+import {
+  PLAYGROUND_LOCAL,
+  PLAYGROUND_PORT,
+  PORT,
+  WRITER_MODE,
+} from "./components/env/index.js";
+import { parsePublicOrigin } from "./components/play-runner/url.js";
 import { handleRunner } from "./vendor/yari/libs/play/index.js";
 
 import "source-map-support/register.js";
@@ -46,6 +52,37 @@ if (process.env.NODE_ENV === "production") {
 }
 
 /**
+ * Build the per-request playground config injected into the page when local
+ * runner mode is enabled at startup.
+ *
+ * Reverse proxies reach this process over plain HTTP but forward the public
+ * host and protocol via `Host` and `X-Forwarded-Proto`; the public page port
+ * can differ from both listening sockets, so only protocol and hostname are
+ * taken from the request while the runner port is always this process's
+ * startup `FRED_PLAYGROUND_PORT`. Returning `null` in remote mode means no
+ * config block (and no port fields) are emitted into the HTML.
+ *
+ * @param {Request} req
+ * @returns {import("./types/fred.js").PlaygroundRuntimeConfig | null}
+ */
+function playgroundConfigForRequest(req) {
+  if (!PLAYGROUND_LOCAL) {
+    return null;
+  }
+  const origin = parsePublicOrigin(req.headers, {
+    protocol: req.protocol === "https" ? "https:" : "http:",
+    hostname: req.hostname,
+  });
+  return {
+    local: true,
+    port: PLAYGROUND_PORT,
+    protocol: origin.protocol,
+    hostname: origin.hostname,
+    origin: `${origin.protocol}//${origin.hostname}:${PLAYGROUND_PORT}`,
+  };
+}
+
+/**
  * @param {Request} req
  * @param {Response} res
  * @param {import("@rari").BuiltPage} page
@@ -57,6 +94,7 @@ async function serverRenderMiddleware(req, res, page) {
     const context = {
       localServer: true,
       ...page,
+      playgroundConfig: playgroundConfigForRequest(req),
     };
     if (prodRender) {
       // implies devMode === false

@@ -28,3 +28,9 @@ By default, variables are baked into our bundle at build time. However, you can 
 This is used in our npm package, so we can e.g. set `FRED_WRITER_MODE=true` in the `content` repo, without having to bake that into the npm package for all consumers.
 
 Runtime environment variables fall back to their build-time values if not set, and then to the default defined in code.
+
+## Listen ports are runtime-only
+
+`FRED_PORT` (main page listener) and `FRED_PLAYGROUND_PORT` (runner listener) configure the process at startup and must never be baked into a build: the rspack `DefinePlugin` env literal excludes them, so build values cannot survive in `out/` scripts, HTML or source maps — including when two packs are run consecutively in the same directory with different port groups. The server reads them from `process.env` when it starts.
+
+The generic inline `process.env` bootstrap in `components/outer-layout/server.js` also never serializes these two keys into the page HTML. When `FRED_PLAYGROUND_LOCAL=true`, the server instead injects a per-request `fred-playground-config` JSON block with the startup runner port and the public protocol/hostname derived from the request's `Host` and `X-Forwarded-Proto` headers; the client `mdn-play-runner` uses it to build the `mdn-play-runner-src` URL. When `FRED_PLAYGROUND_LOCAL` is unset or `false`, no port config is emitted and the runner keeps targeting the original `*.mdnplay.dev` subdomain.

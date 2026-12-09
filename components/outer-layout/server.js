@@ -66,8 +66,22 @@ export class OuterLayout extends ServerComponent {
         ? "learn"
         : undefined;
 
+    // The two listen-socket ports are startup deployment configuration, not
+    // client runtime values: they are never baked into the bundle (see the
+    // DefinePlugin filter in rspack.config.js) and must not be serialized into
+    // the page bootstrap either, otherwise a Playground HTML response would
+    // carry the build/startup port values. In local mode the runner port and
+    // the per-request public origin are delivered through the
+    // `fred-playground-config` JSON block below instead.
+    const BOOTSTRAP_BLOCKED_FRED_KEYS = new Set([
+      "FRED_PORT",
+      "FRED_PLAYGROUND_PORT",
+    ]);
     const runtimeEnvEntries = Object.entries(process.env).filter(
-      ([key]) => key.startsWith("FRED_") && runtimeVariables.includes(key),
+      ([key]) =>
+        key.startsWith("FRED_") &&
+        runtimeVariables.includes(key) &&
+        !BOOTSTRAP_BLOCKED_FRED_KEYS.has(key),
     );
 
     // if you want to put some script inline, put it in entry.inline.js
@@ -92,6 +106,13 @@ export class OuterLayout extends ServerComponent {
             ? unsafeHTML(`<script>process = {
   env: ${JSON.stringify(Object.fromEntries(runtimeEnvEntries))}
 };</script>`)
+            : nothing}
+          ${context.playgroundConfig
+            ? unsafeHTML(
+                `<script type="application/json" id="fred-playground-config">${JSON.stringify(
+                  context.playgroundConfig,
+                ).replaceAll("<", String.raw`\u003c`)}</script>`,
+              )
             : nothing}
           ${unsafeHTML(`<script>${inlineScript}</script>`)}
           ${styles.map(

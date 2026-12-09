@@ -26,6 +26,15 @@ const buildLegacy = Boolean(
   JSON.parse(process.env.FRED_LEGACY || "null") ?? isProd,
 );
 
+// FRED_PORT / FRED_PLAYGROUND_PORT configure the two preview listen sockets
+// at runtime (see server.js and components/env/index.js). Their build-time
+// values are deliberately excluded from the `__MDNEnv` DefinePlugin literal so
+// they never appear in emitted scripts, HTML or source maps.
+const NEVER_BAKED_FRED_ENV_KEYS = new Set([
+  "FRED_PORT",
+  "FRED_PLAYGROUND_PORT",
+]);
+
 const OPTIMIZATIONS = {
   MIN_CHUNK_SIZE: 1000,
   MAX_CHUNK_SIZE: 300_000,
@@ -192,13 +201,22 @@ const notServiceWorkerCommon = {
 /** @type {import("@rspack/core").RspackOptions} */
 const clientAndSsrCommon = {
   plugins: [
+    /** @type {import("@rspack/core").Plugin} */
     new rspack.DefinePlugin({
       "globalThis.__MDNEnv": JSON.stringify({
         FRED_RUNTIME_ENV: String(!isProd),
         FRED_PLAYGROUND_LOCAL: String(!isProd),
         ...Object.fromEntries(
-          Object.entries(process.env).filter(([key]) =>
-            key.startsWith("FRED_"),
+          Object.entries(process.env).filter(
+            ([key]) =>
+              key.startsWith("FRED_") &&
+              // The two listen-socket ports are startup/runtime configuration
+              // read by server.js from process.env. They must never be baked
+              // into the bundles (or their maps): otherwise a value used for
+              // one build/pack would survive in `out/` and leak into packages
+              // built with different ports, including consecutive packs in
+              // the same directory.
+              !NEVER_BAKED_FRED_ENV_KEYS.has(key),
           ),
         ),
       }),
